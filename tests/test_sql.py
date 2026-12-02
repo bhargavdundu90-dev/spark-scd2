@@ -89,3 +89,26 @@ def test_surrogate_key_uses_all_keys_and_load_date():
 def test_invalid_as_of_date_is_rejected():
     with pytest.raises(ConfigError):
         iceberg_merge_sql("dim", "stg", "not-a-date", CONFIG)
+
+
+def test_backticks_in_column_names_are_escaped():
+    cfg = SCD2Config(keys=["id"], type2_cols=["we`ird"], change_type_col=None)
+    _, insert = iceberg_merge_sql("dim", "stg", "2026-11-03", cfg)
+    assert "`we``ird`" in insert
+    assert "`we`ird`" not in insert
+
+
+def test_hash_expression_coalesces_nulls_in_column_order():
+    cfg = SCD2Config(keys=["id"], type2_cols=["b", "a"], change_type_col=None)
+    close, insert = iceberg_merge_sql("dim", "stg", "2026-11-03", cfg)
+    first = close.index("coalesce(CAST(`b`")
+    second = close.index("coalesce(CAST(`a`")
+    assert first < second
+    assert "sha2(concat_ws(" in insert and ", 256)" in insert
+
+
+def test_open_end_date_is_configurable_in_insert():
+    cfg = SCD2Config(keys=["id"], type2_cols=["a"], open_end="2999-01-01", change_type_col=None)
+    _, insert = iceberg_merge_sql("dim", "stg", "2026-11-03", cfg)
+    assert "DATE '2999-01-01'" in insert
+    assert "DATE '9999-12-31'" not in insert
